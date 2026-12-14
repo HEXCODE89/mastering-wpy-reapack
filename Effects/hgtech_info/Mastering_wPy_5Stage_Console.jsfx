@@ -1,0 +1,392 @@
+desc:Mastering wPy - 5-Stage Studio Mastering Console (hgtech.info)
+// @description Mastering wPy 5-Stage Studio Mastering Console
+// @author hgtech.info
+// @version 1.0.0
+// @provides [effect] Mastering_wPy_5Stage_Console.jsfx
+// @about
+//   Real-time 5-stage REAPER JSFX mastering processor modeled directly on Mastering wPy:
+//   01. Input Trim (-12..+12 dB) & 24 dB/oct Butterworth Subsonic HPF (15-45 Hz)
+//   02. Mid/Side Proportional-Q EQ (Mid Low Shelf, Prop-Q Bell, High Shelf; Side 24dB/oct Mono-Sub HPF, Width Bell, Air Shelf)
+//   03. Dual-Stage Analog Dynamics (Optical Leveler + Discrete VCA Bus Compressor with 20-200 Hz Sidechain HPF)
+//   04. Transformer Harmonic Saturation (Clean, Nickel, Iron, Steel)
+//   05. Brickwall Output Ceiling Limiter (-2.0..-0.1 dBTP, 50 ms release) + Brushed Stainless Steel Live Meter UI
+//   Created by hgtech.info
+
+slider1:0<-12,12,0.5>01 | Input Trim (dB)
+slider2:25<15,45,1>01 | Subsonic 24dB/oct HPF (Hz)
+
+slider4:90<60,150,5>02 | Mid Low Shelf Freq (Hz)
+slider5:0.5<-6,6,0.5>02 | Mid Low Shelf Gain (dB)
+slider6:1000<400,2000,50>02 | Mid Prop-Q Bell Freq (Hz)
+slider7:0<-6,6,0.5>02 | Mid Prop-Q Bell Gain (dB)
+slider8:10000<8000,12000,500>02 | Mid High Shelf Freq (Hz)
+slider9:0.5<-6,6,0.5>02 | Mid High Shelf Gain (dB)
+
+slider11:120<60,250,10>02 | Side Mono-Sub HPF (Hz)
+slider12:3200<2000,5000,100>02 | Side Width Bell Freq (Hz)
+slider13:0.5<-6,6,0.5>02 | Side Width Bell Gain (dB)
+slider14:11000<8000,14000,500>02 | Side Air Shelf Freq (Hz)
+slider15:1.0<-6,6,0.5>02 | Side Air Shelf Gain (dB)
+
+slider17:90<20,200,10>03 | Dynamics Sidechain HPF (Hz)
+slider18:-18<-32,0,1>03 | Opto Threshold (dB)
+slider19:2.0<1.2,3.0,0.2>03 | Opto Ratio (:1)
+slider20:25<15,50,5>03 | Opto Attack (ms)
+slider21:180<100,300,20>03 | Opto Release (ms)
+slider22:-12<-28,0,1>03 | VCA Threshold (dB)
+slider23:2.0<1.5,10.0,0.5>03 | VCA Ratio (:1)
+slider24:10<1,30,1>03 | VCA Attack (ms)
+slider25:100<50,200,10>03 | VCA Release (ms)
+
+slider27:1<0,3,1{Clean,Nickel (2nd Warmth),Iron (Asym Low-Mid),Steel (Odd Edge)}>04 | Transformer Profile
+slider28:2.5<0,12,0.5>04 | Transformer Drive (dB)
+
+slider30:0<-12,12,0.5>05 | Limiter Drive / Makeup (dB)
+slider31:-1.0<-2.0,-0.1,0.1>05 | True Peak Ceiling (dBTP)
+slider32:50<20,200,5>05 | Limiter Release (ms)
+
+in_pin:Left Input
+in_pin:Right Input
+out_pin:Left Output
+out_pin:Right Output
+
+@init
+PI = 3.141592653589793;
+LN10_20 = 0.11512925464970229;
+EPS = 0.0000000001;
+
+// Exact 4th-order Butterworth cascade Q factors (24 dB/oct)
+BW4_Q1 = 0.541196100146197;
+BW4_Q2 = 1.3065629648763766;
+
+function db2lin(db) ( exp(db * LN10_20); );
+function lin2db(x) ( x > EPS ? (log(x) / LN10_20) : -120.0; );
+function tanh_fast(x) local(e2x) (
+  x > 10 ? 1 : x < -10 ? -1 : (
+    e2x = exp(2 * x);
+    (e2x - 1) / (e2x + 1);
+  );
+);
+
+// Biquad memory slots: [b0, b1, b2, a1, a2, z1, z2] (stride 8)
+function bq_set_hp(idx, fc, q) local(w0, cw, sw, alpha, a0) (
+  w0 = 2 * PI * min(fc, srate * 0.45) / srate;
+  cw = cos(w0); sw = sin(w0);
+  alpha = sw / (2 * q);
+  a0 = 1 + alpha;
+  idx[0] = ((1 + cw) * 0.5) / a0;
+  idx[1] = (-(1 + cw)) / a0;
+  idx[2] = ((1 + cw) * 0.5) / a0;
+  idx[3] = (-2 * cw) / a0;
+  idx[4] = (1 - alpha) / a0;
+);
+
+function bq_set_ls(idx, fc, gdb, q) local(A, w0, cw, sw, alpha, beta, a0) (
+  A = exp(gdb * LN10_20 * 0.5);
+  w0 = 2 * PI * min(fc, srate * 0.45) / srate;
+  cw = cos(w0); sw = sin(w0);
+  alpha = sw / (2 * q);
+  beta = 2 * sqrt(A) * alpha;
+  a0 = (A + 1) + (A - 1) * cw + beta;
+  idx[0] = (A * ((A + 1) - (A - 1) * cw + beta)) / a0;
+  idx[1] = (2 * A * ((A - 1) - (A + 1) * cw)) / a0;
+  idx[2] = (A * ((A + 1) - (A - 1) * cw - beta)) / a0;
+  idx[3] = (-2 * ((A - 1) + (A + 1) * cw)) / a0;
+  idx[4] = ((A + 1) + (A - 1) * cw - beta) / a0;
+);
+
+function bq_set_hs(idx, fc, gdb, q) local(A, w0, cw, sw, alpha, beta, a0) (
+  A = exp(gdb * LN10_20 * 0.5);
+  w0 = 2 * PI * min(fc, srate * 0.45) / srate;
+  cw = cos(w0); sw = sin(w0);
+  alpha = sw / (2 * q);
+  beta = 2 * sqrt(A) * alpha;
+  a0 = (A + 1) - (A - 1) * cw + beta;
+  idx[0] = (A * ((A + 1) + (A - 1) * cw + beta)) / a0;
+  idx[1] = (-2 * A * ((A - 1) + (A + 1) * cw)) / a0;
+  idx[2] = (A * ((A + 1) + (A - 1) * cw - beta)) / a0;
+  idx[3] = (2 * ((A - 1) - (A + 1) * cw)) / a0;
+  idx[4] = ((A + 1) - (A - 1) * cw - beta) / a0;
+);
+
+function bq_set_peak(idx, fc, gdb, q) local(A, w0, cw, sw, alpha, a0) (
+  A = exp(gdb * LN10_20 * 0.5);
+  w0 = 2 * PI * min(fc, srate * 0.45) / srate;
+  cw = cos(w0); sw = sin(w0);
+  alpha = sw / (2 * q);
+  a0 = 1 + alpha / A;
+  idx[0] = (1 + alpha * A) / a0;
+  idx[1] = (-2 * cw) / a0;
+  idx[2] = (1 - alpha * A) / a0;
+  idx[3] = (-2 * cw) / a0;
+  idx[4] = (1 - alpha / A) / a0;
+);
+
+function bq_proc(idx, x) local(y) (
+  y = idx[0] * x + idx[5];
+  idx[5] = idx[1] * x - idx[3] * y + idx[6];
+  idx[6] = idx[2] * x - idx[4] * y;
+  y;
+);
+
+// Allocate filter indices (stride 8)
+SUB_L1 = 0;   SUB_L2 = 8;   SUB_R1 = 16;  SUB_R2 = 24;
+MID_LS = 32;  MID_PK = 40;  MID_HS = 48;
+SID_HP1 = 56; SID_HP2 = 64; SID_PK = 72;  SID_HS = 80;
+SC_L = 88;    SC_R = 96;
+DC_L = 104;   DC_R = 112;
+
+// Lookahead limiter ring buffer (1.5 ms)
+LA_BUF_L = 1024;
+LA_BUF_R = 4096;
+la_len = max(16, floor(0.0015 * srate));
+la_pos = 0;
+pdc_delay = la_len;
+pdc_bot_ch = 0;
+pdc_top_ch = 2;
+
+opto_env = -120;
+opto_mem = 0;
+vca_env = -120;
+lim_gain = 1.0;
+
+// Live meter state
+m_pk_l = -72; m_pk_r = -72;
+m_rms_l = -72; m_rms_r = -72;
+m_hold_l = -72; m_hold_r = -72;
+m_rms_acc_l = 0; m_rms_acc_r = 0;
+m_gr_opto = 0; m_gr_vca = 0; m_gr_lim = 0;
+m_clip = 0;
+
+@slider
+trim_lin = db2lin(slider1);
+
+// Stage 01: 24 dB/oct Butterworth HPF
+bq_set_hp(SUB_L1, slider2, BW4_Q1); bq_set_hp(SUB_L2, slider2, BW4_Q2);
+bq_set_hp(SUB_R1, slider2, BW4_Q1); bq_set_hp(SUB_R2, slider2, BW4_Q2);
+
+// Stage 02: Mid/Side Proportional-Q EQ
+mid_q = min(6.0, max(0.5, 0.7 + 0.25 * abs(slider7)));
+side_q = min(6.0, max(0.5, 0.8 + 0.25 * abs(slider13)));
+bq_set_ls(MID_LS, slider4, slider5, 0.707);
+bq_set_peak(MID_PK, slider6, slider7, mid_q);
+bq_set_hs(MID_HS, slider8, slider9, 0.707);
+
+bq_set_hp(SID_HP1, slider11, BW4_Q1); bq_set_hp(SID_HP2, slider11, BW4_Q2);
+bq_set_peak(SID_PK, slider12, slider13, side_q);
+bq_set_hs(SID_HS, slider14, slider15, 0.707);
+
+// Stage 03: Dynamics & Sidechain HPF
+bq_set_hp(SC_L, slider17, 0.707);
+bq_set_hp(SC_R, slider17, 0.707);
+opto_att = exp(-1 / max(1, srate * slider20 * 0.001));
+opto_rel_fast = exp(-1 / max(1, srate * slider21 * 0.001));
+opto_rel_slow = exp(-1 / max(1, srate * slider21 * 0.0035));
+vca_att = exp(-1 / max(1, srate * slider24 * 0.001));
+vca_rel = exp(-1 / max(1, srate * slider25 * 0.001));
+
+// Stage 04: Transformer DC blocker & Drive
+bq_set_hp(DC_L, 12, 0.707);
+bq_set_hp(DC_R, 12, 0.707);
+xf_profile = floor(slider27 + 0.5);
+xf_drive = db2lin(slider28);
+
+// Stage 05: Limiter
+lim_drive = db2lin(slider30);
+lim_ceil = db2lin(slider31);
+lim_rel = exp(-1 / max(1, srate * slider32 * 0.001));
+meter_decay = exp(-1 / (srate * 0.18));
+rms_coef = exp(-1 / (srate * 0.25));
+
+@sample
+// 01. Input Trim & 24 dB/oct Subsonic HPF
+l = bq_proc(SUB_L2, bq_proc(SUB_L1, spl0 * trim_lin));
+r = bq_proc(SUB_R2, bq_proc(SUB_R1, spl1 * trim_lin));
+
+// 02. Mid / Side Proportional-Q Equalizer
+m = 0.5 * (l + r);
+s = 0.5 * (l - r);
+m = bq_proc(MID_HS, bq_proc(MID_PK, bq_proc(MID_LS, m)));
+s = bq_proc(SID_HS, bq_proc(SID_PK, bq_proc(SID_HP2, bq_proc(SID_HP1, s))));
+l = m + s;
+r = m - s;
+
+// 03. Dual-Stage Analog Dynamics with Sidechain HPF
+scl = bq_proc(SC_L, l);
+scr = bq_proc(SC_R, r);
+det_db = lin2db(max(abs(scl), abs(scr)));
+
+// Stage 1: Optical Leveler (soft knee 6 dB, progressive ratio, T4B program-dependent release)
+det_db > opto_env ? (
+  opto_env = opto_att * opto_env + (1 - opto_att) * det_db;
+  opto_mem = min(1, opto_mem + 0.0002);
+) : (
+  opto_r = opto_rel_fast * (1 - opto_mem) + opto_rel_slow * opto_mem;
+  opto_mem *= 0.9998;
+  opto_env = opto_r * opto_env + (1 - opto_r) * det_db;
+);
+over_o = opto_env - slider18;
+eff_o_ratio = 1.2 + (slider19 - 1.2) * min(1, max(0, over_o / 12));
+gr_o = 0;
+over_o > -3 && over_o < 3 ? (
+  gr_o = -((1 - 1 / eff_o_ratio) * (over_o + 3) * (over_o + 3)) / 12;
+) : over_o >= 3 ? (
+  gr_o = -(1 - 1 / eff_o_ratio) * over_o;
+);
+g_o = db2lin(gr_o);
+l *= g_o; r *= g_o;
+
+// Stage 2: Discrete VCA Bus Compressor
+det_v_db = lin2db(max(abs(scl * g_o), abs(scr * g_o)));
+det_v_db > vca_env ? (
+  vca_env = vca_att * vca_env + (1 - vca_att) * det_v_db;
+) : (
+  vca_env = vca_rel * vca_env + (1 - vca_rel) * det_v_db;
+);
+over_v = vca_env - slider22;
+gr_v = over_v > 0 ? -(1 - 1 / slider23) * over_v : 0;
+g_v = db2lin(gr_v);
+l *= g_v; r *= g_v;
+
+// 04. Transformer Harmonic Saturation
+xf_profile > 0 && slider28 > 0.01 ? (
+  xl = l * xf_drive;
+  xr = r * xf_drive;
+  xf_profile == 1 ? (
+    // Nickel: subtle 2nd-order harmonic sheen
+    yl = (tanh_fast(0.85 * xl) / 0.691069 + 0.06 * (xl * xl) / (1 + abs(xl))) / pow(xf_drive, 0.88);
+    yr = (tanh_fast(0.85 * xr) / 0.691069 + 0.06 * (xr * xr) / (1 + abs(xr))) / pow(xf_drive, 0.88);
+    l = bq_proc(DC_L, yl);
+    r = bq_proc(DC_R, yr);
+  ) : xf_profile == 2 ? (
+    // Iron: asymmetric tanh bias thickening low-mids
+    bias = 0.18;
+    tb = tanh_fast(bias);
+    yl = (tanh_fast(xl + bias) - tb) / pow(xf_drive, 0.85);
+    yr = (tanh_fast(xr + bias) - tb) / pow(xf_drive, 0.85);
+    l = bq_proc(DC_L, yl);
+    r = bq_proc(DC_R, yr);
+  ) : (
+    // Steel: aggressive odd-order harmonic edge
+    xls = 1.25 * xl; xrs = 1.25 * xr;
+    cl = min(1.5, max(-1.5, xls)); cr = min(1.5, max(-1.5, xrs));
+    l = (0.72 * tanh_fast(xls) + 0.28 * tanh_fast(1.8 * xls - 0.18 * cl * cl * cl)) / pow(xf_drive, 0.82);
+    r = (0.72 * tanh_fast(xrs) + 0.28 * tanh_fast(1.8 * xrs - 0.18 * cr * cr * cr)) / pow(xf_drive, 0.82);
+  );
+);
+
+// 05. Lookahead Brickwall Ceiling Limiter
+l *= lim_drive;
+r *= lim_drive;
+pk_in = max(abs(l), abs(r));
+tgt_g = pk_in > lim_ceil ? (lim_ceil / pk_in) : 1.0;
+tgt_g < lim_gain ? (
+  lim_gain = tgt_g;
+) : (
+  lim_gain = lim_rel * lim_gain + (1 - lim_rel) * tgt_g;
+);
+
+dl = LA_BUF_L[la_pos];
+dr = LA_BUF_R[la_pos];
+LA_BUF_L[la_pos] = l;
+LA_BUF_R[la_pos] = r;
+la_pos = (la_pos + 1) % la_len;
+
+out_l = min(lim_ceil, max(-lim_ceil, dl * lim_gain));
+out_r = min(lim_ceil, max(-lim_ceil, dr * lim_gain));
+
+spl0 = out_l;
+spl1 = out_r;
+
+// Live Meter Updates
+m_pk_l = max(abs(out_l), m_pk_l * meter_decay);
+m_pk_r = max(abs(out_r), m_pk_r * meter_decay);
+m_rms_acc_l = rms_coef * m_rms_acc_l + (1 - rms_coef) * (out_l * out_l);
+m_rms_acc_r = rms_coef * m_rms_acc_r + (1 - rms_coef) * (out_r * out_r);
+m_gr_opto = min(gr_o, m_gr_opto * 0.9995);
+m_gr_vca = min(gr_v, m_gr_vca * 0.9995);
+gr_l_db = lin2db(lim_gain);
+m_gr_lim = min(gr_l_db, m_gr_lim * 0.9995);
+(abs(out_l) >= 0.995 || abs(out_r) >= 0.995) ? m_clip = 1;
+
+@gfx 640 210
+// Brushed Stainless Steel Faceplate Backdrop
+gfx_set(0.79, 0.82, 0.86, 1);
+gfx_rect(0, 0, gfx_w, gfx_h);
+i = 0;
+loop(gfx_h / 2,
+  shade = 0.77 + 0.04 * sin(i * 0.17) + 0.015 * ((i * 7) % 3);
+  gfx_set(shade, shade + 0.01, shade + 0.025, 0.35);
+  gfx_line(0, i * 2, gfx_w, i * 2);
+  i += 1;
+);
+
+// Header Silkscreen
+gfx_set(0.08, 0.09, 0.11, 1);
+gfx_setfont(1, "Segoe UI", 16, 'b');
+gfx_x = 16; gfx_y = 12;
+gfx_drawstr("Mastering wPy  //  5-Stage Studio Mastering Console");
+gfx_setfont(2, "Consolas", 11, 'b');
+gfx_set(0.01, 0.42, 0.65, 1);
+gfx_x = gfx_w - 175; gfx_y = 16;
+gfx_drawstr("Created by hgtech.info");
+
+// Recessed Obsidian OLED Meter Window
+mx = 16; my = 44; mw = gfx_w - 32; mh = 114;
+gfx_set(0.04, 0.04, 0.05, 1);
+gfx_rect(mx, my, mw, mh);
+gfx_set(0.32, 0.37, 0.45, 1);
+gfx_rect(mx, my, mw, mh, 0);
+
+pk_l_db = lin2db(m_pk_l); pk_r_db = lin2db(m_pk_r);
+rms_l_db = lin2db(sqrt(m_rms_acc_l)); rms_r_db = lin2db(sqrt(m_rms_acc_r));
+m_hold_l = max(pk_l_db, m_hold_l - 0.18);
+m_hold_r = max(pk_r_db, m_hold_r - 0.18);
+crest_db = max(0, max(pk_l_db, pk_r_db) - 0.5 * (rms_l_db + rms_r_db));
+
+// Draw 48-segment L & R LED bars
+bx = mx + 28; bw = mw - 110; segs = 48; sw = (bw - segs * 2) / segs;
+ch = 0;
+loop(2,
+  by = my + 18 + ch * 26;
+  pk_n = max(0, min(1, ((ch == 0 ? pk_l_db : pk_r_db) + 48) / 48));
+  rms_n = max(0, min(1, ((ch == 0 ? rms_l_db : rms_r_db) + 48) / 48));
+  hd_n = max(0, min(1, ((ch == 0 ? m_hold_l : m_hold_r) + 48) / 48));
+  gfx_set(0.7, 0.75, 0.8, 1);
+  gfx_x = mx + 10; gfx_y = by + 2;
+  gfx_drawstr(ch == 0 ? "L" : "R");
+  s_i = 0;
+  loop(segs,
+    frac = (s_i + 1) / segs;
+    sx = bx + s_i * (sw + 2);
+    frac <= rms_n || frac <= pk_n ? (
+      frac <= 0.75 ? gfx_set(0.06, 0.78, 0.52, 1)
+      : frac <= 0.9375 ? gfx_set(0.96, 0.65, 0.08, 1)
+      : gfx_set(0.94, 0.25, 0.25, 1);
+    ) : gfx_set(0.11, 0.12, 0.14, 1);
+    gfx_rect(sx, by, sw, 14);
+    s_i += 1;
+  );
+  hd_n > 0.02 ? (
+    gfx_set(0.88, 0.96, 1.0, 1);
+    gfx_rect(bx + hd_n * bw, by - 1, 2, 16);
+  );
+  ch += 1;
+);
+
+// Telemetry Readouts inside OLED
+gfx_setfont(2, "Consolas", 12, 'b');
+gfx_set(0.22, 0.74, 0.97, 1);
+gfx_x = mx + 12; gfx_y = my + 78;
+gfx_printf("PEAK: %+.1f dBFS  |  CREST: %.1f dB  |  OPTO: %.1f dB  |  VCA: %.1f dB  |  LIM: %.1f dB",
+  max(pk_l_db, pk_r_db), crest_db, m_gr_opto, m_gr_vca, m_gr_lim);
+
+// Status strip below OLED
+gfx_set(0.14, 0.16, 0.20, 1);
+gfx_x = 16; gfx_y = my + mh + 14;
+gfx_printf("01 HPF %.0fHz  ->  02 M/S Prop-Q (Mid Q=%.2f)  ->  03 SC %.0fHz Opto+VCA  ->  04 XF %s  ->  05 Ceil %.1fdBTP",
+  slider2, mid_q, slider17,
+  xf_profile == 0 ? "CLEAN" : xf_profile == 1 ? "NICKEL" : xf_profile == 2 ? "IRON" : "STEEL",
+  slider31);
+
+mouse_cap & 1 ? ( m_clip = 0; m_hold_l = -72; m_hold_r = -72; );

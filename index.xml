@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<index version="1" name="Mastering wPy — hgtech.info" commit="1.0.0">
+  <category name="Effects/hgtech_info">
+    <reapack name="Mastering_wPy_5Stage_Console.jsfx" type="effect" desc="Mastering wPy - 5-Stage Studio Mastering Console">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi{\b Mastering wPy — 5-Stage Studio Mastering Console (JSFX)}\par Real-time 5-stage mastering processor for REAPER featuring 24 dB/oct Subsonic HPF, Mid/Side Proportional-Q EQ, Dual-Stage Optical + Discrete VCA Dynamics with Sidechain HPF, Transformer Saturation (Clean/Nickel/Iron/Steel), Lookahead Brickwall Ceiling Limiter, and a Brushed Stainless Steel live stereo meter UI.\par Created by hgtech.info}]]></description>
+        <link rel="website">https://hgtech.info</link>
+      </metadata>
+      <version name="1.0.0" author="hgtech.info" time="2026-12-13T16:51:05Z">
+        <changelog><![CDATA[Initial release of Mastering wPy 5-Stage JSFX Mastering Console with brushed stainless steel live metering UI.]]></changelog>
+        <source file="Mastering_wPy_5Stage_Console.jsfx">https://raw.githubusercontent.com/HEXCODE89/mastering-wpy-reapack/main/Effects/hgtech_info/Mastering_wPy_5Stage_Console.jsfx</source>
+      </version>
+    </reapack>
+  </category>
+  <category name="Scripts/hgtech_info">
+    <reapack name="Mastering_wPy_Render_Item_Bridge.lua" type="script" desc="Mastering wPy - Render Selected Item via Python 5-Stage DSP Engine">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi{\b Mastering wPy — Python 5-Stage DSP Render Bridge (ReaScript)}\par Sends the selected REAPER audio item through the local Mastering wPy Python engine (Pedalboard + 4x Oversampled SciPy + PyLoudnorm ITU-R BS.1770-4) and imports the 24-bit/48kHz WAV master onto a new track.\par Created by hgtech.info}]]></description>
+        <link rel="website">https://hgtech.info</link>
+      </metadata>
+      <version name="1.0.0" author="hgtech.info" time="2026-12-13T16:51:05Z">
+        <changelog><![CDATA[Initial release of the REAPER-to-Python Mastering wPy render bridge script.]]></changelog>
+        <source main="main" file="Mastering_wPy_Render_Item_Bridge.lua">https://raw.githubusercontent.com/HEXCODE89/mastering-wpy-reapack/main/Scripts/hgtech_info/Mastering_wPy_Render_Item_Bridge.lua</source>
+      </version>
+    </reapack>
+  </category>
+</index>
