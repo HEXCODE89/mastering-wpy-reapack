@@ -309,33 +309,52 @@ gr_l_db = lin2db(lim_gain);
 m_gr_lim = min(gr_l_db, m_gr_lim * 0.9995);
 (abs(out_l) >= 0.995 || abs(out_r) >= 0.995) ? m_clip = 1;
 
-@gfx 640 210
-// Brushed Stainless Steel Faceplate Backdrop
-gfx_set(0.79, 0.82, 0.86, 1);
+@gfx 680 232
+// Outer Chamfered Brushed Stainless Steel Hardware Rack Frame
+gfx_set(0.68, 0.72, 0.76, 1);
 gfx_rect(0, 0, gfx_w, gfx_h);
 i = 0;
 loop(gfx_h / 2,
-  shade = 0.77 + 0.04 * sin(i * 0.17) + 0.015 * ((i * 7) % 3);
-  gfx_set(shade, shade + 0.01, shade + 0.025, 0.35);
+  shade = 0.74 + 0.045 * sin(i * 0.17) + 0.015 * ((i * 7) % 3);
+  gfx_set(shade, shade + 0.01, shade + 0.025, 0.42);
   gfx_line(0, i * 2, gfx_w, i * 2);
   i += 1;
 );
+// Outer chamfer bevel highlight + border
+gfx_set(0.95, 0.97, 1.0, 0.7);
+gfx_rect(1, 1, gfx_w - 2, gfx_h - 2, 0);
+gfx_set(0.18, 0.22, 0.28, 1);
+gfx_rect(0, 0, gfx_w, gfx_h, 0);
+
+// 4 Corner CNC Hex Socket Bolts
+function draw_hex_bolt(bx, by) (
+  gfx_set(0.22, 0.25, 0.30, 1); gfx_circle(bx, by, 6, 1);
+  gfx_set(0.84, 0.87, 0.91, 1); gfx_circle(bx, by, 5, 1);
+  gfx_set(0.08, 0.10, 0.13, 1); gfx_circle(bx, by, 2.5, 1);
+);
+draw_hex_bolt(12, 12);
+draw_hex_bolt(gfx_w - 12, 12);
+draw_hex_bolt(12, gfx_h - 12);
+draw_hex_bolt(gfx_w - 12, gfx_h - 12);
 
 // Header Silkscreen
-gfx_set(0.08, 0.09, 0.11, 1);
+gfx_set(0.07, 0.09, 0.12, 1);
 gfx_setfont(1, "Segoe UI", 16, 'b');
-gfx_x = 16; gfx_y = 12;
-gfx_drawstr("Mastering wPy  //  5-Stage Studio Mastering Console");
+gfx_x = 28; gfx_y = 11;
+gfx_drawstr("MASTERING wPy  //  5-STAGE HARDWARE CONSOLE");
 gfx_setfont(2, "Consolas", 11, 'b');
 gfx_set(0.01, 0.42, 0.65, 1);
-gfx_x = gfx_w - 175; gfx_y = 16;
+gfx_x = gfx_w - 188; gfx_y = 15;
 gfx_drawstr("Created by hgtech.info");
 
-// Recessed Obsidian OLED Meter Window
-mx = 16; my = 44; mw = gfx_w - 32; mh = 114;
-gfx_set(0.04, 0.04, 0.05, 1);
+// Recessed Glossy Obsidian OLED Meter Window
+mx = 18; my = 42; mw = gfx_w - 36; mh = 122;
+gfx_set(0.025, 0.032, 0.048, 1);
 gfx_rect(mx, my, mw, mh);
-gfx_set(0.32, 0.37, 0.45, 1);
+// Subtle glossy glass top sheen
+gfx_set(1.0, 1.0, 1.0, 0.055);
+gfx_rect(mx + 1, my + 1, mw - 2, 34);
+gfx_set(0.28, 0.34, 0.42, 1);
 gfx_rect(mx, my, mw, mh, 0);
 
 pk_l_db = lin2db(m_pk_l); pk_r_db = lin2db(m_pk_r);
@@ -345,14 +364,14 @@ m_hold_r = max(pk_r_db, m_hold_r - 0.18);
 crest_db = max(0, max(pk_l_db, pk_r_db) - 0.5 * (rms_l_db + rms_r_db));
 
 // Draw 48-segment L & R LED bars
-bx = mx + 28; bw = mw - 110; segs = 48; sw = (bw - segs * 2) / segs;
+bx = mx + 28; bw = mw - 96; segs = 48; sw = (bw - segs * 2) / segs;
 ch = 0;
 loop(2,
   by = my + 18 + ch * 26;
   pk_n = max(0, min(1, ((ch == 0 ? pk_l_db : pk_r_db) + 48) / 48));
   rms_n = max(0, min(1, ((ch == 0 ? rms_l_db : rms_r_db) + 48) / 48));
   hd_n = max(0, min(1, ((ch == 0 ? m_hold_l : m_hold_r) + 48) / 48));
-  gfx_set(0.7, 0.75, 0.8, 1);
+  gfx_set(0.65, 0.72, 0.80, 1);
   gfx_x = mx + 10; gfx_y = by + 2;
   gfx_drawstr(ch == 0 ? "L" : "R");
   s_i = 0;
@@ -360,10 +379,10 @@ loop(2,
     frac = (s_i + 1) / segs;
     sx = bx + s_i * (sw + 2);
     frac <= rms_n || frac <= pk_n ? (
-      frac <= 0.75 ? gfx_set(0.06, 0.78, 0.52, 1)
-      : frac <= 0.9375 ? gfx_set(0.96, 0.65, 0.08, 1)
+      frac <= 0.72 ? gfx_set(0.06, 0.78, 0.52, 1)
+      : frac <= 0.90 ? gfx_set(0.96, 0.65, 0.08, 1)
       : gfx_set(0.94, 0.25, 0.25, 1);
-    ) : gfx_set(0.11, 0.12, 0.14, 1);
+    ) : gfx_set(0.09, 0.11, 0.14, 1);
     gfx_rect(sx, by, sw, 14);
     s_i += 1;
   );
@@ -374,19 +393,44 @@ loop(2,
   ch += 1;
 );
 
+// CLIP LED Box
+cx_b = mx + mw - 54; cy_b = my + 18;
+m_clip ? gfx_set(0.86, 0.15, 0.15, 1) : gfx_set(0.09, 0.11, 0.14, 1);
+gfx_rect(cx_b, cy_b, 40, 40);
+gfx_set(0.32, 0.38, 0.46, 1);
+gfx_rect(cx_b, cy_b, 40, 40, 0);
+m_clip ? gfx_set(1, 1, 1, 1) : gfx_set(0.35, 0.40, 0.48, 1);
+gfx_setfont(2, "Consolas", 10, 'b');
+gfx_x = cx_b + 7; gfx_y = cy_b + 14;
+gfx_drawstr("CLIP");
+
 // Telemetry Readouts inside OLED
 gfx_setfont(2, "Consolas", 12, 'b');
 gfx_set(0.22, 0.74, 0.97, 1);
-gfx_x = mx + 12; gfx_y = my + 78;
+gfx_x = mx + 12; gfx_y = my + 82;
 gfx_printf("PEAK: %+.1f dBFS  |  CREST: %.1f dB  |  OPTO: %.1f dB  |  VCA: %.1f dB  |  LIM: %.1f dB",
   max(pk_l_db, pk_r_db), crest_db, m_gr_opto, m_gr_vca, m_gr_lim);
 
-// Status strip below OLED
-gfx_set(0.14, 0.16, 0.20, 1);
-gfx_x = 16; gfx_y = my + mh + 14;
-gfx_printf("01 HPF %.0fHz  ->  02 M/S Prop-Q (Mid Q=%.2f)  ->  03 SC %.0fHz Opto+VCA  ->  04 XF %s  ->  05 Ceil %.1fdBTP",
-  slider2, mid_q, slider17,
-  xf_profile == 0 ? "CLEAN" : xf_profile == 1 ? "NICKEL" : xf_profile == 2 ? "IRON" : "STEEL",
-  slider31);
+// 5 Color-Coded Stage Hardware Pills along Bottom Strip
+pill_y = my + mh + 12;
+pill_h = 34;
+pill_w = (mw - 24) / 5;
+function draw_stage_pill(idx, r, g, b, label_str) local(px) (
+  px = mx + idx * (pill_w + 6);
+  gfx_set(0.06, 0.08, 0.11, 1);
+  gfx_rect(px, pill_y, pill_w, pill_h);
+  gfx_set(r, g, b, 1);
+  gfx_rect(px, pill_y, pill_w, 3);
+  gfx_rect(px, pill_y, pill_w, pill_h, 0);
+  gfx_setfont(2, "Consolas", 10, 'b');
+  gfx_x = px + 6; gfx_y = pill_y + 11;
+  gfx_drawstr(label_str);
+);
+
+draw_stage_pill(0, 0.22, 0.74, 0.97, sprintf(#s1, "01 HPF %.0fHz", slider2));
+draw_stage_pill(1, 0.66, 0.33, 0.97, sprintf(#s2, "02 M/S Q=%.1f", mid_q));
+draw_stage_pill(2, 0.96, 0.62, 0.04, sprintf(#s3, "03 SC %.0fHz", slider17));
+draw_stage_pill(3, 0.98, 0.45, 0.09, sprintf(#s4, "04 %s", xf_profile == 0 ? "CLEAN" : xf_profile == 1 ? "NICKEL" : xf_profile == 2 ? "IRON" : "STEEL"));
+draw_stage_pill(4, 0.94, 0.27, 0.27, sprintf(#s5, "05 %.1fdBTP", slider31));
 
 mouse_cap & 1 ? ( m_clip = 0; m_hold_l = -72; m_hold_r = -72; );
